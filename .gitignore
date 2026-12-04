@@ -1,0 +1,24 @@
+# Gradle / builds
+.gradle/
+build/
+*/build/
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Android
+local.properties
+*.apk
+captures/
+
+# Server secrets and data: never commit
+data/
+server/data/
+*.properties.local
+
+# OS
+.DS_Store
+Thumbs.db
