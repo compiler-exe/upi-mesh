@@ -1,0 +1,42 @@
+server:
+  port: 8080
+  address: 0.0.0.0          # reachable from phones on the same Wi-Fi (http://<your-laptop-ip>:8080)
+
+spring:
+  application:
+    name: upi-mesh-server
+  datasource:
+    # In-memory H2: zero setup, wiped on every restart (the demo re-seeds itself).
+    # For data that survives restarts use: jdbc:h2:file:./data/upimesh;LOCK_TIMEOUT=10000
+    url: jdbc:h2:mem:upimesh;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+  jackson:
+    default-property-inclusion: always
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui
+  api-docs:
+    path: /v3/api-docs
+
+upi:
+  keys-file: data/server-keys.properties
+  cors-origins:
+    - http://localhost:5173      # Vite
+    - http://localhost:3000      # Next.js / CRA
+    - http://127.0.0.1:5173
+  simulator-enabled: true
+  seed-demo-data: true
+  allow-opening-balance: true     # demo only: lets new users start with money
+  max-wallet-paise: 200000        # ₹2,000 offline wallet cap
+  certificate-validity-hours: 168 # wallet certificates last 7 days
+  max-packet-age-hours: 168       # payments older than 7 days are refused
+  bridge-uploads-per-minute: 240
+
+logging:
+  level:
+    com.upimesh: INFO

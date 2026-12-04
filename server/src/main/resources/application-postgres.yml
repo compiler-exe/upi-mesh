@@ -1,0 +1,11 @@
+# Run with:  ./gradlew :server:bootRun --args='--spring.profiles.active=postgres'
+# Create the database first:  createdb upimesh
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/upimesh
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+
+upi:
+  seed-demo-data: false
+  allow-opening-balance: false

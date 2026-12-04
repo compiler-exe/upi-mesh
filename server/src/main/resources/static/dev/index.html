@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UPI Mesh · Pay without internet</title>
+<style>
+  :root {
+    --bg:#f4f6fb; --card:#fff; --ink:#0f172a; --ink2:#334155; --muted:#64748b; --line:#e8ebf3;
+    --brand:#5546e8; --brand2:#7c3aed; --brand-soft:#eef0ff;
+    --ok:#15803d; --ok-bg:#dcfce7; --warn:#b45309; --warn-bg:#fef3c7; --bad:#b91c1c; --bad-bg:#fee2e2;
+    --r:18px; --shadow:0 1px 2px rgba(16,24,40,.04), 0 6px 24px rgba(16,24,40,.06);
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; -webkit-font-smoothing:antialiased; }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; border:0; background:none; }
+  .wrap { max-width:1280px; margin:0 auto; padding:0 20px; }
+
+  /* ---------- header ---------- */
+  .hero { background:linear-gradient(120deg, var(--brand) 0%, var(--brand2) 100%); color:#fff; padding:22px 0 72px; }
+  .nav { display:flex; align-items:center; gap:14px; }
+  .logo { width:40px; height:40px; border-radius:12px; background:rgba(255,255,255,.18); display:grid; place-items:center; }
+  .brandname { white-space:nowrap; font-weight:700; font-size:20px; letter-spacing:-.01em; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:5px 11px; border-radius:999px; font-size:12.5px; font-weight:600; }
+  .pill.glass { background:rgba(255,255,255,.16); color:#fff; }
+  .dot { width:8px; height:8px; border-radius:50%; background:currentColor; display:inline-block; }
+  .nav .right { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+  .nav a { color:#fff; opacity:.85; font-size:13px; text-decoration:none; }
+  .nav a:hover { opacity:1; text-decoration:underline; }
+  .hero h1 { margin:26px 0 4px; font-size:30px; letter-spacing:-.02em; line-height:1.2; }
+  .hero p { margin:0; opacity:.88; max-width:640px; }
+
+  /* ---------- stats ---------- */
+  .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; margin-top:-48px; }
+  .stat { background:var(--card); border-radius:var(--r); box-shadow:var(--shadow); padding:16px 18px; }
+  .stat .k { color:var(--muted); font-size:12.5px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .stat .v { font-size:26px; font-weight:700; letter-spacing:-.02em; margin-top:2px; }
+  .stat .s { color:var(--muted); font-size:12.5px; }
+
+  /* ---------- layout ---------- */
+  .grid { display:grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, 1fr); gap:18px; margin:18px auto 40px; }
+  .col { display:flex; flex-direction:column; gap:18px; min-width:0; }
+  .card { background:var(--card); border-radius:var(--r); box-shadow:var(--shadow); padding:18px; min-width:0; }
+  .card h2 { margin:0; font-size:16px; letter-spacing:-.01em; }
+  .card .sub { color:var(--muted); font-size:13px; margin-top:2px; }
+  .head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:12px; }
+
+  /* ---------- map ---------- */
+  .mapbox { position:relative; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:#fbfcff; }
+  #map { display:block; width:100%; height:auto; touch-action:none; user-select:none; }
+  #fxsvg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .phone { cursor:grab; }
+  .phone:active { cursor:grabbing; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+  .btn { display:inline-flex; align-items:center; gap:7px; padding:9px 14px; border-radius:12px; font-weight:600; font-size:14px; background:var(--brand-soft); color:var(--brand); transition:transform .06s, background .15s; }
+  .btn:hover { background:#e3e6ff; }
+  .btn:active { transform:scale(.97); }
+  .btn.ghost { background:#f1f5f9; color:var(--ink2); }
+  .btn.ghost:hover { background:#e7ecf3; }
+  .btn.primary { background:linear-gradient(120deg, var(--brand), var(--brand2)); color:#fff; box-shadow:0 6px 16px rgba(85,70,232,.3); }
+  .btn.primary:disabled { opacity:.55; box-shadow:none; cursor:default; }
+  .btn.block { width:100%; justify-content:center; padding:14px; font-size:16px; border-radius:14px; }
+  .switch { display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:14px; color:var(--ink2); cursor:pointer; }
+  .switch input { display:none; }
+  .switch .t { width:38px; height:22px; border-radius:999px; background:#cbd5e1; position:relative; transition:background .2s; }
+  .switch .t::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.2); transition:left .2s; }
+  .switch input:checked + .t { background:var(--ok); }
+  .switch input:checked + .t::after { left:19px; }
+  .hint { color:var(--muted); font-size:12.5px; margin-left:auto; }
+
+  /* ---------- pay ---------- */
+  .label { font-size:12.5px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin:14px 0 8px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { display:flex; align-items:center; gap:8px; padding:6px 12px 6px 6px; border-radius:999px; border:1.5px solid var(--line); background:#fff; font-size:13.5px; font-weight:600; transition:border-color .15s, background .15s; }
+  .chip small { color:var(--muted); font-weight:500; }
+  .chip:hover { border-color:#c7cdf9; }
+  .chip.on { border-color:var(--brand); background:var(--brand-soft); }
+  .av { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:700; font-size:13px; flex:none; }
+  .av.lg { width:40px; height:40px; font-size:16px; }
+  .amount { display:flex; align-items:center; justify-content:center; gap:4px; padding:14px 0 6px; }
+  .amount span { font-size:34px; font-weight:700; color:var(--muted); }
+  .amount input { width:4ch; min-width:2ch; max-width:9ch; border:0; outline:0; font-size:46px; font-weight:800; letter-spacing:-.03em; text-align:center; background:transparent; }
+  .quick { display:flex; justify-content:center; gap:8px; margin-bottom:6px; }
+  .quick button { padding:5px 12px; border-radius:999px; background:#f1f5f9; font-size:13px; font-weight:600; color:var(--ink2); }
+  .pin { display:flex; align-items:center; gap:10px; border:1.5px solid var(--line); border-radius:14px; padding:10px 14px; margin:12px 0; }
+  .pin input { border:0; outline:0; flex:1; font-size:20px; letter-spacing:.5em; background:transparent; }
+  .pin:focus-within { border-color:var(--brand); }
+  .note { font-size:12.5px; color:var(--muted); text-align:center; margin-top:10px; }
+
+  .receipt { margin-top:14px; border-radius:16px; padding:16px; background:linear-gradient(180deg, #f0fdf4, #fff); border:1px solid #bbf7d0; animation:pop .35s ease; }
+  .receipt.fail { background:linear-gradient(180deg, #fef2f2, #fff); border-color:#fecaca; }
+  .receipt .big { font-size:22px; font-weight:800; letter-spacing:-.02em; }
+  .tick { width:34px; height:34px; border-radius:50%; background:var(--ok); color:#fff; display:grid; place-items:center; font-weight:800; }
+  .receipt.fail .tick { background:var(--bad); }
+  @keyframes pop { from { transform:scale(.96); opacity:0; } to { transform:none; opacity:1; } }
+
+  /* ---------- journey ---------- */
+  .steps { display:flex; flex-direction:column; gap:0; margin-top:6px; }
+  .step { display:flex; gap:12px; position:relative; padding-bottom:14px; }
+  .step:last-child { padding-bottom:0; }
+  .step::before { content:""; position:absolute; left:13px; top:28px; bottom:0; width:2px; background:var(--line); }
+  .step:last-child::before { display:none; }
+  .step .ic { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; font-size:13px; font-weight:800; background:#f1f5f9; color:#94a3b8; flex:none; z-index:1; }
+  .step.done .ic { background:var(--ok); color:#fff; }
+  .step.done::before { background:#86efac; }
+  .step.live .ic { background:var(--warn-bg); color:var(--warn); animation:pulse 1.2s infinite; }
+  .step.skip .ic { background:#f1f5f9; color:#94a3b8; }
+  .step.bad .ic { background:var(--bad); color:#fff; }
+  .step b { display:block; font-size:14px; }
+  .step span { color:var(--muted); font-size:13px; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 6px rgba(217,119,6,.12); } }
+
+  /* ---------- lists ---------- */
+  .list { display:flex; flex-direction:column; }
+  .row { display:flex; align-items:center; gap:12px; padding:11px 2px; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:0; }
+  .row .main { flex:1; min-width:0; }
+  .row .main b { display:block; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .main span { color:var(--muted); font-size:12.5px; }
+  .row .amt { text-align:right; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11.5px; font-weight:700; letter-spacing:.02em; }
+  .badge.SETTLED { background:var(--ok-bg); color:var(--ok); }
+  .badge.PENDING, .badge.DUPLICATE { background:var(--warn-bg); color:var(--warn); }
+  .badge.REJECTED, .badge.INVALID { background:var(--bad-bg); color:var(--bad); }
+  .badge.net { background:#ecfdf5; color:var(--ok); }
+  .badge.off { background:#f1f5f9; color:var(--muted); }
+  .carry { font-size:12px; font-weight:700; color:var(--warn); background:var(--warn-bg); border-radius:999px; padding:2px 8px; }
+  .empty { color:var(--muted); font-size:14px; text-align:center; padding:18px 0; }
+  .bar { height:5px; border-radius:99px; background:#eef2f7; margin-top:5px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:linear-gradient(90deg, var(--brand), var(--brand2)); border-radius:99px; }
+
+  .feed { max-height:330px; overflow:auto; display:flex; flex-direction:column; gap:2px; }
+  .ev { display:flex; gap:10px; padding:7px 4px; font-size:13px; border-radius:10px; animation:pop .3s ease; }
+  .ev .ei { width:24px; height:24px; border-radius:8px; display:grid; place-items:center; font-size:12px; flex:none; }
+  .ev time { color:#94a3b8; font-size:11.5px; white-space:nowrap; margin-left:auto; padding-left:8px; }
+
+  .tabs { display:inline-flex; background:#f1f5f9; border-radius:12px; padding:3px; }
+  .tabs button { padding:6px 12px; border-radius:9px; font-size:13px; font-weight:600; color:var(--muted); }
+  .tabs button.on { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.08); }
+
+  /* ---------- toasts ---------- */
+  #toasts { position:fixed; right:18px; bottom:18px; display:flex; flex-direction:column; gap:10px; z-index:10; }
+  .toast { background:#0f172a; color:#fff; padding:12px 16px; border-radius:14px; box-shadow:0 10px 30px rgba(0,0,0,.25); font-size:14px; max-width:360px; animation:pop .3s ease; display:flex; gap:10px; align-items:center; }
+  .toast.ok { background:#14532d; }
+  .toast.bad { background:#7f1d1d; }
+
+  @media (max-width: 980px) {
+    .grid { grid-template-columns:1fr; }
+    .stats { grid-template-columns:repeat(2, 1fr); }
+    .hint { margin-left:0; width:100%; }
+  }
+  @media (max-width: 520px) {
+    .hero h1 { font-size:24px; }
+    .stat .v { font-size:21px; }
+    .amount input { font-size:38px; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <nav class="nav">
+      <div class="logo">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+          <circle cx="5" cy="12" r="2.4"/><circle cx="19" cy="5" r="2.4"/><circle cx="19" cy="19" r="2.4"/><circle cx="12" cy="12" r="2"/>
+          <path d="M7.2 12h2.8M13.7 10.8l3.4-4.2M13.7 13.2l3.4 4.2"/>
+        </svg>
+      </div>
+      <div class="brandname">UPI Mesh</div>
+      <div class="right">
+        <span class="pill glass" id="status"><span class="dot"></span> connecting…</span>
+        <a href="/swagger-ui" target="_blank">API docs ↗</a>
+      </div>
+    </nav>
+    <h1>Pay without internet.</h1>
+    <p>Payments are signed on the phone, encrypted for the bank, and passed phone-to-phone over Bluetooth until any phone gets signal. The bank settles each one exactly once.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stats">
+    <div class="stat"><div class="k">Settled</div><div class="v" id="stTotal">₹0</div><div class="s" id="stCount">0 payments</div></div>
+    <div class="stat"><div class="k">On phones</div><div class="v" id="stPending">0</div><div class="s">encrypted copies being carried</div></div>
+    <div class="stat"><div class="k">Avg journey</div><div class="v" id="stHops">–</div><div class="s" id="stDelay">hops to reach the bank</div></div>
+    <div class="stat"><div class="k">Copies blocked</div><div class="v" id="stDup">0</div><div class="s">duplicates never paid twice</div></div>
+  </section>
+
+  <div class="grid">
+    <div class="col">
+      <section class="card">
+        <div class="head">
+          <div><h2>The basement</h2><div class="sub">Phones inside a dashed circle can reach each other over Bluetooth. Only phones in the green zone have internet.</div></div>
+        </div>
+        <div class="mapbox"><svg id="map" viewBox="0 12 100 76"></svg>
+          <svg id="fxsvg" viewBox="0 12 100 76" aria-hidden="true">
+            <defs><filter id="glow"><feGaussianBlur stdDeviation=".8"/></filter></defs>
+            <g transform="translate(91 21)">
+              <circle r="5.2" fill="#fff" stroke="#d1d5f0" stroke-width=".35"/>
+              <circle id="bankPulse" r="5.2" fill="none" stroke="#22c55e" stroke-width=".6" opacity="0"/>
+              <text y="1.7" font-size="5" text-anchor="middle">🏦</text>
+              <text y="8.6" font-size="2.3" text-anchor="middle" fill="#64748b" font-weight="600">Bank</text>
+            </g>
+            <g id="fx"></g>
+          </svg></div>
+        <div class="toolbar">
+          <button class="btn" id="gossipBtn" title="Every pair of phones in range swaps packets (one hop)">⇄ Pass packets</button>
+          <button class="btn" id="flushBtn" title="Phones with internet upload what they carry">☁ Upload to bank</button>
+          <button class="btn ghost" id="stepBtn">⏭ Step</button>
+          <label class="switch"><input type="checkbox" id="autoChk"><span class="t"></span> Auto-run</label>
+          <button class="btn ghost" id="resetBtn">↺ Reset</button>
+          <span class="hint">Tip: drag phones around to break or join the chain.</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="head">
+          <div><h2>Transactions</h2><div class="sub">As recorded by the bank</div></div>
+          <div class="tabs"><button class="on" data-tab="tx">Ledger</button><button data-tab="bal">Balances</button><button data-tab="ph">Phones</button></div>
+        </div>
+        <div class="list" id="ledger"></div>
+        <div class="list" id="balances" hidden></div>
+        <div class="list" id="phones" hidden></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="card">
+        <div class="head">
+          <div><h2>Pay offline</h2><div class="sub">No internet needed on this phone</div></div>
+          <span class="badge off">✈ offline</span>
+        </div>
+        <div class="label">From phone</div>
+        <div class="chips" id="fromChips"></div>
+        <div class="label">To</div>
+        <div class="chips" id="toChips"></div>
+        <div class="amount"><span>₹</span><input id="amount" inputmode="decimal" value="500" aria-label="Amount in rupees"></div>
+        <div class="quick"><button data-amt="100">₹100</button><button data-amt="250">₹250</button><button data-amt="500">₹500</button><button data-amt="1000">₹1,000</button></div>
+        <div class="pin"><span title="UPI PIN">🔒</span><input id="pin" type="password" inputmode="numeric" maxlength="6" value="1234" aria-label="UPI PIN"></div>
+        <button class="btn primary block" id="payBtn">Pay</button>
+        <div class="note">Demo PIN is 1234 for everyone.</div>
+        <div id="receipt"></div>
+      </section>
+
+      <section class="card">
+        <div class="head"><div><h2>Payment journey</h2><div class="sub" id="jSub">Make a payment to follow it</div></div></div>
+        <div class="steps" id="journey"></div>
+      </section>
+
+      <section class="card">
+        <div class="head"><div><h2>Live activity</h2><div class="sub">Streamed from the server as it happens</div></div></div>
+        <div class="feed" id="feed"><div class="empty">Waiting for activity…</div></div>
+      </section>
+    </div>
+  </div>
+</main>
+<div id="toasts"></div>
+
+<script>
+// ------------------------------------------------------------------ helpers
+const api = (path, opts = {}) => fetch(path, { headers: { "Content-Type": "application/json" }, ...opts })
+  .then(async r => { const b = await r.json().catch(() => ({})); if (!r.ok) throw b; return b; });
+const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body || {}) });
+const patch = (path, body) => api(path, { method: "PATCH", body: JSON.stringify(body) });
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rupees = p => "₹" + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 });
+const PALETTE = { alice: "#6366f1", bob: "#0ea5e9", carol: "#ec4899", dave: "#10b981", eve: "#f59e0b", frank: "#8b5cf6" };
+const colorFor = vpa => { const k = String(vpa || "?").split("@")[0]; if (PALETTE[k]) return PALETTE[k]; let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 65% 52%)`; };
+const initial = s => String(s || "?").trim()[0].toUpperCase();
+const avatar = (vpa, name, cls = "") => `<span class="av ${cls}" style="background:${colorFor(vpa)}">${esc(initial(name || vpa))}</span>`;
+const ago = ms => { const s = Math.round((Date.now() - ms) / 1000); return s < 5 ? "now" : s < 60 ? s + "s" : s < 3600 ? Math.round(s / 60) + "m" : new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
+
+function toast(html, kind = "") {
+  const t = document.createElement("div");
+  t.className = "toast " + kind; t.innerHTML = html;
+  $("toasts").append(t); setTimeout(() => t.remove(), 4200);
+}
+
+// -------------------------------------------------------------------- state
+let mesh = null, users = [], ledger = [], dragging = null, dragMoved = false;
+let fromPhone = "phone-alice", toVpa = "bob@demo";
+let duplicates = 0;
+let journey = null; // { paymentId, packetId, amount, to, from, handoff, hops, uploaded, settled, rejected }
+const nameOf = vpa => (users.find(u => u.vpa === vpa) || {}).name || String(vpa).split("@")[0];
+const phoneById = id => mesh && mesh.phones.find(p => p.id === id);
+const phoneByDevice = d => mesh && mesh.phones.find(p => p.deviceId === d);
+
+async function refresh() {
+  const [m, us, lg] = await Promise.all([api("/api/sim/mesh"), api("/api/users"), api("/api/transactions?limit=100")]);
+  mesh = m; users = us; ledger = lg;
+  const st = $("status");
+  st.innerHTML = `<span class="dot" style="color:#4ade80"></span> Bank server online`;
+  $("autoChk").checked = m.autoEnabled;
+  drawMap(); renderPay(); renderLists(); renderStats(); renderJourney();
+}
+
+// ----------------------------------------------------------------------- map
+function drawMap() {
+  const byId = Object.fromEntries(mesh.phones.map(p => [p.id, p]));
+  let s = `
+    <defs>
+      <pattern id="grid" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#eef1f8" stroke-width=".25"/></pattern>
+      <linearGradient id="zone" x1="0" x2="1"><stop offset="0" stop-color="#22c55e" stop-opacity="0"/><stop offset="1" stop-color="#22c55e" stop-opacity=".14"/></linearGradient>
+    </defs>
+    <rect width="100" height="100" fill="url(#grid)"/>
+    <rect x="78" y="0" width="22" height="100" fill="url(#zone)"/>
+    <text x="3" y="17" font-size="2.8" fill="#94a3b8" font-weight="600">BASEMENT · NO SIGNAL</text>
+    <text x="97" y="85.5" font-size="2.6" fill="#16a34a" font-weight="700" text-anchor="end">SIGNAL ZONE</text>`;
+  for (const p of mesh.phones) s += `<circle cx="${p.x}" cy="${p.y}" r="${mesh.range}" fill="#5546e8" fill-opacity=".028" stroke="#a5b4fc" stroke-opacity=".7" stroke-dasharray="1 1.2" stroke-width=".25"/>`;
+  for (const l of mesh.links) { const a = byId[l.a], b = byId[l.b]; s += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#c7d2fe" stroke-width=".55" stroke-linecap="round"/>`; }
+  for (const p of mesh.phones) if (p.hasInternet) s += `<line x1="${p.x}" y1="${p.y}" x2="91" y2="21" stroke="#86efac" stroke-width=".4" stroke-dasharray="1 1"/>`;
+  for (const p of mesh.phones) {
+    const name = nameOf(p.ownerVpa), c = colorFor(p.ownerVpa), sel = p.id === fromPhone;
+    s += `<g class="phone" data-phone="${esc(p.id)}" transform="translate(${p.x} ${p.y})">
+      ${p.hasInternet ? `<circle r="6" fill="#22c55e" opacity=".18"/>` : ""}
+      ${sel ? `<circle r="5.3" fill="none" stroke="#5546e8" stroke-width=".55"/>` : ""}
+      <rect x="-2.9" y="-4.4" width="5.8" height="8.8" rx="1.3" fill="#fff" stroke="${p.hasInternet ? "#22c55e" : "#cbd5e1"}" stroke-width=".45"/>
+      <circle r="2.2" cy="-.4" fill="${c}"/>
+      <text y=".5" font-size="2.5" text-anchor="middle" fill="#fff" font-weight="700">${esc(initial(name))}</text>
+      <rect x="-.9" y="2.9" width="1.8" height=".35" rx=".17" fill="#cbd5e1"/>
+      <text y="7.6" font-size="2.6" text-anchor="middle" fill="#334155" font-weight="600">${esc(name)}</text>
+      ${p.hasInternet ? `<text x="3.4" y="-3.2" font-size="2.6">📶</text>` : ""}
+      ${p.packetCount ? `<g transform="translate(-3.4 -4.2)"><circle r="1.9" fill="#f59e0b"/><text y=".75" font-size="2.1" text-anchor="middle" fill="#fff" font-weight="800">${p.packetCount}</text></g>` : ""}
+    </g>`;
+  }
+  $("map").innerHTML = s;
+}
+
+function flyDot(x1, y1, x2, y2, color, ms = 700) {
+  const fx = $("fx"); if (!fx) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const g = document.createElementNS(ns, "g");
+  g.innerHTML = `<circle r="1.6" fill="${color}" opacity=".35" filter="url(#glow)"/><circle r=".9" fill="${color}"/>`;
+  fx.append(g);
+  const t0 = performance.now();
+  (function step(t) {
+    const k = Math.min(1, (t - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    g.setAttribute("transform", `translate(${x1 + (x2 - x1) * e} ${y1 + (y2 - y1) * e})`);
+    if (k < 1) requestAnimationFrame(step); else g.remove();
+  })(t0);
+}
+function pulseBank(color) {
+  const c = $("bankPulse"); if (!c) return;
+  c.setAttribute("stroke", color);
+  c.animate([{ opacity: .9, r: 5.2 }, { opacity: 0, r: 10 }], { duration: 900, easing: "ease-out" });
+}
+
+function svgPoint(evt) { const pt = $("map").createSVGPoint(); pt.x = evt.clientX; pt.y = evt.clientY; return pt.matrixTransform($("map").getScreenCTM().inverse()); }
+$("map").addEventListener("pointerdown", e => { const g = e.target.closest("[data-phone]"); if (!g) return; dragging = g.dataset.phone; dragMoved = false; $("map").setPointerCapture(e.pointerId); });
+$("map").addEventListener("pointermove", e => {
+  if (!dragging) return; const pt = svgPoint(e), p = phoneById(dragging);
+  p.x = Math.max(3, Math.min(97, pt.x)); p.y = Math.max(17, Math.min(82, pt.y)); dragMoved = true; drawMap();
+});
+$("map").addEventListener("pointerup", async () => {
+  if (!dragging) return; const p = phoneById(dragging), id = dragging; dragging = null;
+  if (!dragMoved) { fromPhone = id; renderPay(); drawMap(); return; }
+  await patch(`/api/sim/phones/${id}`, { x: p.x, y: p.y }).catch(showError); refresh();
+});
+
+// ----------------------------------------------------------------------- pay
+function renderPay() {
+  if (!phoneById(fromPhone)) fromPhone = mesh.phones[0]?.id;
+  const sender = phoneById(fromPhone);
+  $("fromChips").innerHTML = mesh.phones.map(p => `<button class="chip ${p.id === fromPhone ? "on" : ""}" data-from="${esc(p.id)}">
+      ${avatar(p.ownerVpa, nameOf(p.ownerVpa))}<span>${esc(nameOf(p.ownerVpa))} <small>${esc(rupees(p.walletBalancePaise))}</small></span></button>`).join("");
+  if (sender && toVpa === sender.ownerVpa) toVpa = users.find(u => u.vpa !== sender.ownerVpa)?.vpa;
+  $("toChips").innerHTML = users.filter(u => !sender || u.vpa !== sender.ownerVpa).map(u => {
+    const near = sender && mesh.phones.some(p => p.ownerVpa === u.vpa && sender.neighbours.includes(p.id));
+    return `<button class="chip ${u.vpa === toVpa ? "on" : ""}" data-to="${esc(u.vpa)}" title="${esc(u.vpa)}">${avatar(u.vpa, u.name)}<span>${esc(u.name)}${near ? ` <small>· nearby</small>` : ""}</span></button>`;
+  }).join("");
+  updatePayBtn();
+}
+function amountPaise() { const v = parseFloat(String($("amount").value).replace(/,/g, "")); return isFinite(v) && v > 0 ? Math.round(v * 100) : 0; }
+function updatePayBtn() {
+  const a = amountPaise();
+  $("amount").style.width = Math.max(2, $("amount").value.length + 0.6) + "ch";
+  $("payBtn").textContent = a ? `Pay ${rupees(a)} to ${nameOf(toVpa)}` : "Enter an amount";
+  $("payBtn").disabled = !a || !toVpa;
+}
+$("fromChips").addEventListener("click", e => { const b = e.target.closest("[data-from]"); if (b) { fromPhone = b.dataset.from; renderPay(); drawMap(); } });
+$("toChips").addEventListener("click", e => { const b = e.target.closest("[data-to]"); if (b) { toVpa = b.dataset.to; renderPay(); } });
+$("amount").addEventListener("input", updatePayBtn);
+document.querySelector(".quick").addEventListener("click", e => { const a = e.target.dataset.amt; if (a) { $("amount").value = a; updatePayBtn(); } });
+
+$("payBtn").onclick = async () => {
+  const btn = $("payBtn"); btn.disabled = true;
+  try {
+    const r = await post("/api/sim/payments", { fromPhone, toVpa, amountPaise: amountPaise(), pin: $("pin").value });
+    const sender = phoneById(fromPhone);
+    journey = { paymentId: r.paymentId, packetId: r.packetId, amount: r.amountPaise, to: r.receiverVpa, from: r.senderVpa,
+      counter: r.counter, handoff: r.handedOffTo ? (r.handoffVerified ? "ok" : "bad") : "none", handoffReason: r.handoffReason,
+      hops: 0, uploaded: false, settled: false, rejected: null, at: Date.now() };
+    $("receipt").innerHTML = `<div class="receipt">
+      <div style="display:flex;gap:12px;align-items:center"><div class="tick">✓</div>
+        <div><div class="big">${esc(rupees(r.amountPaise))} paid to ${esc(nameOf(r.receiverVpa))}</div>
+        <div class="sub">Signed offline on ${esc(nameOf(r.senderVpa))}'s phone · no internet used</div></div></div>
+      <div class="list" style="margin-top:10px">
+        <div class="row"><div class="main"><b>${r.handedOffTo ? (r.handoffVerified ? `✓ ${esc(nameOf(r.receiverVpa))}'s phone verified it` : "✕ Payee's phone refused it") : "Payee not nearby"}</b>
+          <span>${r.handedOffTo ? (r.handoffVerified ? "Genuine signature, real wallet: checked without internet" : esc(r.handoffReason)) : "It will travel through other people's phones"}</span></div></div>
+        <div class="row"><div class="main"><b>🔐 Encrypted for the bank</b><span>${r.packetBytes}-byte packet · strangers can carry it but never read it</span></div></div>
+        <div class="row"><div class="main"><b>Offline wallet left</b><span>${esc(nameOf(sender?.ownerVpa))}'s phone</span></div><div class="amt">${esc(rupees(r.walletBalancePaise))}</div></div>
+      </div></div>`;
+  } catch (e) {
+    $("receipt").innerHTML = `<div class="receipt fail"><div style="display:flex;gap:12px;align-items:center"><div class="tick">!</div>
+      <div><div class="big" style="font-size:17px">${esc(e.message || "Payment failed")}</div><div class="sub">Nothing was sent</div></div></div></div>`;
+  }
+  await refresh();
+};
+
+// ------------------------------------------------------------------- journey
+function renderJourney() {
+  const el = $("journey");
+  if (!journey) {
+    el.innerHTML = ["Signed on the payer's phone", "Checked by the payee's phone", "Carried phone to phone", "Settled by the bank"]
+      .map((t, i) => `<div class="step"><div class="ic">${i + 1}</div><div><b style="color:#94a3b8">${t}</b></div></div>`).join("");
+    return;
+  }
+  const j = journey;
+  $("jSub").textContent = `${rupees(j.amount)} · ${nameOf(j.from)} → ${nameOf(j.to)}`;
+  const step = (state, icon, title, text) => `<div class="step ${state}"><div class="ic">${icon}</div><div><b>${title}</b><span>${text}</span></div></div>`;
+  const carrying = mesh ? mesh.phones.filter(p => p.packets.some(k => k.packetId === j.packetId)).length : 0;
+  el.innerHTML =
+    step("done", "✓", "Signed offline", `Payment #${j.counter} from this phone, signed by its secure key`) +
+    (j.handoff === "ok" ? step("done", "✓", "Verified by payee", `${esc(nameOf(j.to))}'s phone confirmed it's genuine, offline`)
+      : j.handoff === "bad" ? step("bad", "✕", "Payee refused it", esc(j.handoffReason || ""))
+      : step("skip", "–", "Payee not nearby", "Skipped: it goes straight into the mesh")) +
+    (j.settled || j.rejected ? step("done", "✓", "Carried through the mesh", `${j.hops} hop${j.hops === 1 ? "" : "s"} across strangers' phones`)
+      : step("live", "…", "Travelling through the mesh", j.hops ? `${j.hops} hop${j.hops === 1 ? "" : "s"} so far · on ${carrying} phone${carrying === 1 ? "" : "s"}` : "Waiting for nearby phones: press “Pass packets”")) +
+    (j.settled ? step("done", "✓", "Settled by the bank", `Arrived via ${esc(j.settledVia)} · ${j.delay}s after paying. Every other copy was ignored.`)
+      : j.rejected ? step("bad", "✕", "Rejected by the bank", esc(j.rejected))
+      : step("", "4", "Waiting for a phone with internet", "Any phone that reaches the green zone uploads it"));
+}
+
+// --------------------------------------------------------------------- lists
+document.querySelector(".tabs").addEventListener("click", e => {
+  const t = e.target.dataset.tab; if (!t) return;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  $("ledger").hidden = t !== "tx"; $("balances").hidden = t !== "bal"; $("phones").hidden = t !== "ph";
+});
+
+function renderLists() {
+  $("ledger").innerHTML = ledger.length ? ledger.slice(0, 12).map(t => {
+    const via = phoneByDevice(t.bridgeDeviceId);
+    return `<div class="row">${avatar(t.senderVpa, nameOf(t.senderVpa), "lg")}
+      <div class="main"><b>${esc(nameOf(t.senderVpa))} → ${esc(nameOf(t.receiverVpa))}</b>
+        <span>via ${esc(via ? nameOf(via.ownerVpa) + "'s phone" : t.bridgeDeviceId)} · ${t.hopCount} hop${t.hopCount === 1 ? "" : "s"} · ${t.delaySeconds}s after paying${t.reason ? " · " + esc(t.reason) : ""}</span></div>
+      <div class="amt">${esc(rupees(t.amountPaise))}<br><span class="badge ${t.status}">${t.status.toLowerCase()}</span></div></div>`;
+  }).join("") : `<div class="empty">No settled payments yet. Make one on the right!</div>`;
+
+  const max = Math.max(1, ...users.map(u => u.balancePaise));
+  $("balances").innerHTML = users.map(u => `<div class="row">${avatar(u.vpa, u.name, "lg")}
+    <div class="main"><b>${esc(u.name)}</b><span>${esc(u.vpa)}</span><div class="bar"><i style="width:${(u.balancePaise / max * 100).toFixed(1)}%"></i></div></div>
+    <div class="amt">${esc(rupees(u.balancePaise))}<br><span style="color:var(--muted);font-weight:500;font-size:12px">bank</span></div></div>`).join("");
+
+  $("phones").innerHTML = mesh.phones.map(p => `<div class="row">${avatar(p.ownerVpa, nameOf(p.ownerVpa), "lg")}
+    <div class="main"><b>${esc(nameOf(p.ownerVpa))}'s phone ${p.packetCount ? `<span class="carry">📦 ${p.packetCount}</span>` : ""}</b>
+      <span>Offline wallet ${esc(rupees(p.walletBalancePaise))} · ${p.neighbours.length} phone${p.neighbours.length === 1 ? "" : "s"} in range</span></div>
+    <label class="switch" title="Internet"><input type="checkbox" data-net="${esc(p.id)}" ${p.hasInternet ? "checked" : ""}><span class="t"></span></label></div>`).join("");
+}
+$("phones").addEventListener("change", async e => {
+  const id = e.target.dataset.net; if (!id) return;
+  await patch(`/api/sim/phones/${id}`, { hasInternet: e.target.checked }).catch(showError); refresh();
+});
+
+function renderStats() {
+  const settled = ledger.filter(t => t.status === "SETTLED");
+  $("stTotal").textContent = rupees(settled.reduce((a, t) => a + t.amountPaise, 0));
+  $("stCount").textContent = `${settled.length} payment${settled.length === 1 ? "" : "s"}`;
+  $("stPending").textContent = mesh.phones.reduce((a, p) => a + p.packetCount, 0);
+  if (settled.length) {
+    $("stHops").textContent = (settled.reduce((a, t) => a + t.hopCount, 0) / settled.length).toFixed(1) + " hops";
+    $("stDelay").textContent = `avg ${Math.round(settled.reduce((a, t) => a + t.delaySeconds, 0) / settled.length)}s from pay to bank`;
+  }
+  $("stDup").textContent = duplicates;
+}
+
+// ------------------------------------------------------------------ controls
+function showError(e) { toast(`⚠ ${esc(e.message || "Something went wrong")}`, "bad"); }
+$("gossipBtn").onclick = async () => {
+  const r = await post("/api/sim/gossip").catch(showError);
+  if (r && !r.transfers.length) toast("No new packets to pass: phones nearby already have them");
+  refresh();
+};
+$("flushBtn").onclick = async () => {
+  const r = await post("/api/sim/flush").catch(showError);
+  if (r && !r.uploads.length) toast("No phone with internet is carrying anything yet");
+  refresh();
+};
+$("stepBtn").onclick = async () => { await post("/api/sim/step").catch(showError); refresh(); };
+$("autoChk").onchange = async e => { await post("/api/sim/auto", { enabled: e.target.checked, intervalMs: 1600 }).catch(showError); refresh(); };
+$("resetBtn").onclick = async () => { await post("/api/sim/reset").catch(showError); journey = null; $("receipt").innerHTML = ""; $("jSub").textContent = "Make a payment to follow it"; refresh(); };
+
+// ------------------------------------------------------------- live events
+const ICONS = {
+  PAYMENT_CREATED: ["✍", "#eef0ff", "#5546e8"], DIRECT_HANDOFF: ["🤝", "#ecfeff", "#0e7490"], PACKET_HOP: ["⇢", "#fef3c7", "#b45309"],
+  BRIDGE_UPLOAD: ["☁", "#e0f2fe", "#0369a1"], SETTLED: ["✓", "#dcfce7", "#15803d"], DUPLICATE: ["⧉", "#fef3c7", "#b45309"],
+  REJECTED: ["✕", "#fee2e2", "#b91c1c"], INVALID: ["⛔", "#fee2e2", "#b91c1c"], WALLET_LOADED: ["₹", "#eef0ff", "#5546e8"],
+};
+function friendly(e) {
+  const d = e.data || {}, ph = id => { const p = phoneById(id); return p ? nameOf(p.ownerVpa) : id; }, dev = id => { const p = phoneByDevice(id); return p ? nameOf(p.ownerVpa) : id; };
+  switch (e.type) {
+    case "PAYMENT_CREATED": return `<b>${esc(ph(d.phoneId))}</b> paid ${esc(rupees(d.amountPaise))} to <b>${esc(nameOf(d.receiverVpa))}</b> offline`;
+    case "DIRECT_HANDOFF": return d.verified ? `<b>${esc(ph(d.to))}</b>'s phone verified the payment offline` : `<b>${esc(ph(d.to))}</b>'s phone refused it: ${esc(d.reason)}`;
+    case "PACKET_HOP": return `Packet hopped <b>${esc(ph(d.from))}</b> → <b>${esc(ph(d.to))}</b>`;
+    case "BRIDGE_UPLOAD": return `<b>${esc(dev(d.bridgeDeviceId))}</b>'s phone uploaded a packet`;
+    case "SETTLED": return `<b>${esc(rupees(d.amountPaise))}</b> ${esc(nameOf(d.senderVpa))} → ${esc(nameOf(d.receiverVpa))} <b>settled</b>`;
+    case "DUPLICATE": return `Duplicate copy from <b>${esc(dev(d.bridgeDeviceId))}</b>'s phone ignored`;
+    case "REJECTED": return `Payment rejected: ${esc(d.reason)}`;
+    case "INVALID": return `Fake or damaged packet refused: ${esc(d.reason)}`;
+    default: return esc(e.message);
+  }
+}
+function onEvent(e) {
+  const d = e.data || {};
+  // animations
+  if (e.type === "PACKET_HOP") { const a = phoneById(d.from), b = phoneById(d.to); if (a && b) flyDot(a.x, a.y, b.x, b.y, "#f59e0b"); }
+  if (e.type === "BRIDGE_UPLOAD") { const p = phoneByDevice(d.bridgeDeviceId); if (p) flyDot(p.x, p.y, 91, 21, "#0ea5e9", 600); }
+  if (e.type === "SETTLED") { pulseBank("#22c55e"); toast(`✅ ${esc(rupees(d.amountPaise))} from ${esc(nameOf(d.senderVpa))} to ${esc(nameOf(d.receiverVpa))} settled`, "ok"); }
+  if (e.type === "DUPLICATE") { duplicates++; pulseBank("#f59e0b"); }
+  if (e.type === "REJECTED") toast(`Payment rejected: ${esc(d.reason)}`, "bad");
+  // journey
+  if (journey) {
+    if (e.type === "PACKET_HOP" && d.packetId === journey.packetId) journey.hops = Math.max(journey.hops, 8 - d.ttl);
+    if (e.type === "SETTLED" && d.paymentId === journey.paymentId) {
+      journey.settled = true; journey.hops = d.hopCount; const p = phoneByDevice(d.bridgeDeviceId);
+      journey.settledVia = p ? nameOf(p.ownerVpa) + "'s phone" : "a bridge"; journey.delay = Math.max(0, Math.round((e.atMillis - journey.at) / 1000));
+    }
+    if (e.type === "REJECTED" && d.paymentId === journey.paymentId) journey.rejected = d.reason;
+  }
+  // feed
+  if (!ICONS[e.type]) return;
+  const [ic, bg, fg] = ICONS[e.type];
+  const feed = $("feed"); feed.querySelector(".empty")?.remove();
+  const row = document.createElement("div"); row.className = "ev";
+  row.innerHTML = `<span class="ei" style="background:${bg};color:${fg}">${ic}</span><span>${friendly(e)}</span><time data-at="${e.atMillis}">${ago(e.atMillis)}</time>`;
+  feed.prepend(row);
+  while (feed.children.length > 60) feed.lastChild.remove();
+}
+
+let pending = null;
+const es = new EventSource("/api/events");
+es.onmessage = m => { try { onEvent(JSON.parse(m.data)); } catch (err) { console.warn(err); } clearTimeout(pending); pending = setTimeout(() => refresh().catch(() => {}), 350); };
+es.onerror = () => { $("status").innerHTML = `<span class="dot" style="color:#fbbf24"></span> Reconnecting…`; };
+setInterval(() => document.querySelectorAll("time[data-at]").forEach(t => t.textContent = ago(+t.dataset.at)), 5000);
+refresh().catch(() => { $("status").innerHTML = `<span class="dot" style="color:#f87171"></span> Server unreachable`; });
+</script>
+</body>
+</html>
