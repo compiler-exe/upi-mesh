@@ -7,6 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -72,6 +75,7 @@ import java.util.Locale
 
 private enum class Screen { HOME, PAY, RECEIVE, WALLET, SETTINGS }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppRoot(vm: AppViewModel, onStartMesh: () -> Unit, onStopMesh: () -> Unit) {
     val state by vm.state.collectAsState()
@@ -88,7 +92,7 @@ fun AppRoot(vm: AppViewModel, onStartMesh: () -> Unit, onStopMesh: () -> Unit) {
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
 
     Scaffold(containerColor = Bg, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
             if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Brand, trackColor = BrandSoft)
             if (state.profile == null) {
                 OnboardingScreen(vm, busy)
