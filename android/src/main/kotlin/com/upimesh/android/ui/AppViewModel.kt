@@ -22,6 +22,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val state = graph.repository.state
     val peers = graph.mesh.peers
     val meshStatus = graph.mesh.status
+    val update = graph.updater.available
+    val updateProgress = graph.updater.progress
+    val appVersion: String = "v0." + graph.updater.currentVersionCode()
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -89,6 +92,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             peerAddress != null -> "Paid ${Money.format(paise)}, but couldn't reach their phone directly. It will travel through the mesh."
             else -> "Paid ${Money.format(paise)}. It will travel through nearby phones to the bank."
         }
+    }
+
+    /** Looks for a newer release on GitHub (silently does nothing when offline). */
+    fun checkForUpdate() {
+        viewModelScope.launch { graph.updater.check() }
+    }
+
+    fun installUpdate() = task { graph.updater.downloadAndInstall() }
+
+    fun checkForUpdateNow() = task {
+        if (graph.updater.check() != null) "An update is available: see Home" else "You're on the latest version ($appVersion)"
     }
 
     fun resetApp() = task { graph.mesh.stop(); graph.repository.resetApp(); "App reset" }

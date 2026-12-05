@@ -14,9 +14,9 @@ local.properties
 *.apk
 captures/
 
-# Server secrets and data: never commit
-data/
-server/data/
+# Server secrets and data: never commit (only the top-level folders, NOT android/.../data/ source code)
+/data/
+/server/data/
 *.properties.local
 
 # OS

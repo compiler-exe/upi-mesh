@@ -6,6 +6,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Version = number of git commits, so every release is automatically newer than the last.
+// The in-app updater compares this number with the one in the latest GitHub release.
+val gitCommitCount: Int = try {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
+} catch (e: Exception) {
+    1
+}
+
 android {
     namespace = "com.upimesh.android"
     compileSdk = 35
@@ -14,8 +22,8 @@ android {
         applicationId = "com.upimesh.android"
         minSdk = 26          // Android 8.0: needed for java.util.Base64 and PBKDF2-SHA256
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = gitCommitCount
+        versionName = "0.$gitCommitCount"
     }
 
     buildTypes {

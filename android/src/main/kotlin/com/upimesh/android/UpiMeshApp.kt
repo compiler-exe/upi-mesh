@@ -6,6 +6,7 @@ import com.upimesh.android.data.ApiClient
 import com.upimesh.android.data.AppStore
 import com.upimesh.android.data.WalletRepository
 import com.upimesh.android.mesh.MeshNode
+import com.upimesh.android.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,4 +29,5 @@ class AppGraph(app: Application) {
     val api = ApiClient { store.loadProfile()?.serverUrl ?: store.lastServerUrl() }
     val repository = WalletRepository(store, api, signer)
     val mesh = MeshNode(app, repository, scope)
+    val updater = Updater(app)
 }

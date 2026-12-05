@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         ensureMesh()
+        vm.checkForUpdate()
     }
 
     private fun bluetoothPermissions(): List<String> =

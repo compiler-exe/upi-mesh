@@ -4,6 +4,8 @@
 
     <!-- Talking to the server when a phone has internet -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app updates: lets the app open Android's installer for a new version downloaded from GitHub -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Bluetooth on Android 11 and older (scanning there also needs location) -->
@@ -52,5 +54,15 @@
             android:name=".mesh.MeshService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <!-- Shares the downloaded update with Android's installer -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
     </application>
 </manifest>

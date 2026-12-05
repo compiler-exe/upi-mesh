@@ -67,6 +67,7 @@ import com.upimesh.android.data.HistoryItem
 import com.upimesh.android.data.UiState
 import com.upimesh.android.mesh.MeshStatus
 import com.upimesh.android.mesh.Peer
+import com.upimesh.android.update.UpdateInfo
 import com.upimesh.shared.Money
 import com.upimesh.shared.Protocol
 import java.text.SimpleDateFormat
@@ -83,6 +84,8 @@ fun AppRoot(vm: AppViewModel, onStartMesh: () -> Unit, onStopMesh: () -> Unit) {
     val message by vm.message.collectAsState()
     val peers by vm.peers.collectAsState()
     val mesh by vm.meshStatus.collectAsState()
+    val update by vm.update.collectAsState()
+    val updateProgress by vm.updateProgress.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
 
@@ -99,7 +102,7 @@ fun AppRoot(vm: AppViewModel, onStartMesh: () -> Unit, onStopMesh: () -> Unit) {
             } else {
                 val back = { screen = Screen.HOME }
                 when (screen) {
-                    Screen.HOME -> HomeScreen(state, mesh, peers.size, vm, busy) { screen = it }
+                    Screen.HOME -> HomeScreen(state, mesh, peers.size, vm, busy, update, updateProgress) { screen = it }
                     Screen.PAY -> PayScreen(vm, state, peers, busy, back)
                     Screen.RECEIVE -> ReceiveScreen(state, mesh, back)
                     Screen.WALLET -> WalletScreen(vm, state, busy, back)
@@ -162,7 +165,16 @@ private fun OnboardingScreen(vm: AppViewModel, busy: Boolean) {
 // --------------------------------------------------------------------- home
 
 @Composable
-private fun HomeScreen(state: UiState, mesh: MeshStatus, peerCount: Int, vm: AppViewModel, busy: Boolean, go: (Screen) -> Unit) {
+private fun HomeScreen(
+    state: UiState,
+    mesh: MeshStatus,
+    peerCount: Int,
+    vm: AppViewModel,
+    busy: Boolean,
+    update: UpdateInfo?,
+    updateProgress: Int?,
+    go: (Screen) -> Unit,
+) {
     val p = state.profile ?: return
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -223,6 +235,22 @@ private fun HomeScreen(state: UiState, mesh: MeshStatus, peerCount: Int, vm: App
                         note, fontSize = 13.sp, color = Ink2,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFF8FAFC)).padding(10.dp),
                     )
+                }
+            }
+        }
+        if (update != null) {
+            item {
+                Panel(Modifier.padding(horizontal = 16.dp).offset(y = (-30).dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Update available: ${update.versionName}", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (updateProgress != null) "Downloading… $updateProgress%" else "You have ${vm.appVersion}. Needs internet to download.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        SoftButton("Update", enabled = !busy && updateProgress == null) { vm.installUpdate() }
+                    }
                 }
             }
         }
@@ -495,6 +523,8 @@ private fun SettingsScreen(vm: AppViewModel, state: UiState, mesh: MeshStatus, o
         }
         SectionLabel("This phone", Modifier.padding(horizontal = 20.dp))
         Panel(Modifier.padding(horizontal = 16.dp), padding = 6.dp) {
+            Info("App version", vm.appVersion)
+            RowDivider()
             Info("Server", p.serverUrl)
             RowDivider()
             Info("Device ID", p.deviceId)
@@ -503,6 +533,7 @@ private fun SettingsScreen(vm: AppViewModel, state: UiState, mesh: MeshStatus, o
             RowDivider()
             Info("Packets carried", state.packetsCarried.toString())
         }
+        SoftButton("Check for updates", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth()) { vm.checkForUpdateNow() }
         SectionLabel("Bluetooth mesh", Modifier.padding(start = 20.dp, top = 12.dp))
         Panel(Modifier.padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
