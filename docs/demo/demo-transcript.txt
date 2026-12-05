@@ -1,0 +1,60 @@
+== 1. Starting state (everyone in the basement; only Dave's phone, by the exit, has 4G)
+   user                 bank offline wallet
+   alice@demo       ₹3000.00       ₹2000.00
+   bob@demo            ₹0.00       ₹1000.00
+   carol@demo       ₹2000.00        ₹500.00
+   dave@demo         ₹300.00        ₹200.00
+
+== 2. Alice pays Bob ₹500 offline. Bob is standing next to her.
+   signed + encrypted on Alice's phone: payment e5e1d2b0..., counter 1, packet 357 bytes
+   handed to phone-bob directly over 'Bluetooth' -> verified offline: True
+   Alice's offline wallet now ₹1500.00
+
+== 3. Wrong PIN is refused on the phone itself
+   {'error': 'wrong_pin', 'message': 'Incorrect UPI PIN'}
+
+== 4. Dave tries to upload before anything reached him
+   uploads: []
+   carrying: alice=1, bob=1, eve=0, frank=0, carol=0, dave=0
+
+== 5. Gossip: phones in range pass packets on, one hop per round
+   round 1: alice->bob, alice->eve, bob->alice, bob->eve
+   carrying: alice=2, bob=2, eve=2, frank=0, carol=0, dave=0
+   round 2: eve->frank, eve->frank
+   carrying: alice=2, bob=2, eve=2, frank=2, carol=0, dave=0
+   round 3: frank->carol, frank->carol
+   carrying: alice=2, bob=2, eve=2, frank=2, carol=2, dave=0
+   round 4: carol->dave, carol->dave
+   carrying: alice=2, bob=2, eve=2, frank=2, carol=2, dave=2
+
+== 6. Dave walks out with both copies (Alice's and Bob's) and uploads them at the same moment
+   phone-dave  packet e0d304a4  -> SETTLED
+   phone-dave  packet 879feef4  -> DUPLICATE
+   user                 bank offline wallet
+   alice@demo       ₹3000.00       ₹1500.00
+   bob@demo          ₹500.00       ₹1000.00
+   carol@demo       ₹2000.00        ₹500.00
+   dave@demo         ₹300.00        ₹200.00
+
+== 7. Carol also gets signal and uploads her copies: nothing is paid twice
+   phone-carol  packet e0d304a4  -> DUPLICATE
+   phone-carol  packet 879feef4  -> DUPLICATE
+
+== 8. Alice tries to spend more than her offline wallet holds
+   {'error': 'wallet_error', 'message': 'Not enough in offline wallet (₹1500.00 left)'}
+
+== 9. Alice pays Carol ₹300. Carol is far away, so it only travels through strangers' phones
+   direct handoff: None
+   step 1: 2 hop(s), nothing at a bridge yet
+   step 2: 1 hop(s), nothing at a bridge yet
+   step 3: 1 hop(s), nothing at a bridge yet
+   step 4: phone-dave uploaded -> SETTLED
+   user                 bank offline wallet
+   alice@demo       ₹3000.00       ₹1200.00
+   bob@demo          ₹500.00       ₹1000.00
+   carol@demo       ₹2300.00        ₹500.00
+   dave@demo         ₹300.00        ₹200.00
+
+== 10. Ledger
+   alice@demo  -> carol@demo    ₹300.00  SETTLED  via dev-d4c6a2c7-566c, 4 hops
+   alice@demo  -> bob@demo      ₹500.00  SETTLED  via dev-d4c6a2c7-566c, 4 hops
