@@ -10,7 +10,10 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.location.LocationManager
+import android.os.Build
 import android.os.ParcelUuid
+import androidx.core.location.LocationManagerCompat
 import android.util.Log
 import com.upimesh.android.data.WalletRepository
 import com.upimesh.shared.MeshWire
@@ -71,7 +74,8 @@ class MeshNode(
         val serverOk = server.start()
         startAdvertising()
         startScanning()
-        _status.value = _status.value.copy(running = true, error = if (serverOk) null else "Could not open GATT server")
+        _status.value = _status.value.copy(running = true, error = if (serverOk) _status.value.error else "Could not open GATT server")
+        checkLocation()
         loop = scope.launch {
             while (isActive) {
                 delay(4_000)
@@ -94,8 +98,8 @@ class MeshNode(
 
     private fun startAdvertising() {
         val advertiser = bluetooth.adapter?.bluetoothLeAdvertiser
-        if (advertiser == null) {
-            _status.value = _status.value.copy(error = "This phone cannot advertise over BLE (it can still send)")
+        if (advertiser == null || bluetooth.adapter?.isMultipleAdvertisementSupported == false) {
+            _status.value = _status.value.copy(error = NO_ADVERTISING)
             return
         }
         val settings = AdvertiseSettings.Builder()
@@ -149,7 +153,17 @@ class MeshNode(
 
     // --------------------------------------------------------------- gossip
 
+    /** Android 11 and older only report Bluetooth scan results while Location is switched on. */
+    private fun checkLocation() {
+        if (Build.VERSION.SDK_INT >= 31) return
+        val lm = context.getSystemService(LocationManager::class.java) ?: return
+        val on = LocationManagerCompat.isLocationEnabled(lm)
+        if (!on) _status.value = _status.value.copy(error = LOCATION_OFF)
+        else if (_status.value.error == LOCATION_OFF) _status.value = _status.value.copy(error = null)
+    }
+
     private suspend fun gossipRound() {
+        checkLocation()
         publishPeers()
         val now = System.currentTimeMillis()
         for (peer in _peers.value) {
@@ -215,5 +229,9 @@ class MeshNode(
         _status.value = _status.value.copy(lastActivity = text)
     }
 
-    companion object { private const val TAG = "MeshNode" }
+    companion object {
+        private const val TAG = "MeshNode"
+        const val LOCATION_OFF = "Turn on Location: this Android version needs it to find nearby phones"
+        const val NO_ADVERTISING = "This phone can't be found over Bluetooth (no advertising). It can still find others: use it as the payer"
+    }
 }
