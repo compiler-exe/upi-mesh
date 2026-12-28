@@ -4,7 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.upimesh.shared.Bytes
 import com.upimesh.shared.EcKeys
+import com.upimesh.shared.MeshPackets
 import com.upimesh.shared.OfflineWallet
+import com.upimesh.shared.PaymentInstruction
+import com.upimesh.shared.SignedPayment
 import com.upimesh.shared.SignedWalletCertificate
 import com.upimesh.shared.SoftwareSigner
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
@@ -87,9 +91,79 @@ class ApiIntegrationTest {
         // 7. balances and ledger
         assertEquals(25_000, getJson("/api/users/it-bob@demo")["user"]["balancePaise"].asLong())
         assertEquals(75_000, getJson("/api/users/it-alice@demo")["devices"][0]["walletBalancePaise"].asLong())
-        val settlement = getJson("/api/transactions/${created.payment.instruction.paymentId}")
+        val settlement = getJson("/api/transactions/${created.payment.instruction.paymentId}?senderDeviceId=$aliceDevice")
         assertEquals("SETTLED", settlement["status"].asText())
         assertEquals(bobDevice, settlement["bridgeDeviceId"].asText())
+    }
+
+    /** A user with a registered phone, driven only through the HTTP API. */
+    private inner class HttpPhone(val vpa: String, walletPaise: Long) {
+        val signer = SoftwareSigner.generate()
+        val deviceId: String
+        private val token: String
+        private val serverKey: java.security.PublicKey
+
+        init {
+            assertEquals(201, postJson("/api/users", mapOf("vpa" to vpa, "name" to "Test", "pin" to "1234", "openingBalancePaise" to walletPaise)).first)
+            val (status, reg) = postJson("/api/devices", mapOf("vpa" to vpa, "pin" to "1234", "publicKey" to Bytes.b64(signer.publicKey.encoded)))
+            assertEquals(201, status)
+            deviceId = reg["device"]["deviceId"].asText()
+            token = reg["bridgeToken"].asText()
+            serverKey = EcKeys.publicKeyFromBytes(Bytes.unb64(reg["serverKeys"]["encryptionPublicKey"].asText()))
+            if (walletPaise > 0) {
+                assertEquals(200, postJson("/api/wallet/load", mapOf("deviceId" to deviceId, "pin" to "1234", "amountPaise" to walletPaise)).first)
+            }
+        }
+
+        /** Signs a payment with counter 1 and uploads it; returns the server's answer. */
+        fun payAndUpload(paymentId: String, to: String, amount: Long, signedAt: Long): JsonNode {
+            val payment = SignedPayment.sign(PaymentInstruction(paymentId, vpa, deviceId, to, amount, 1, signedAt), signer)
+            val packet = MeshPackets.seal(payment, serverKey, 5, signedAt)
+            return postJson("/api/bridge/ingest", mapOf("packet" to Bytes.b64(packet.toBytes())), "X-Device-Id" to deviceId, "Authorization" to "Bearer $token").second
+        }
+
+        fun bankBalance() = getJson("/api/users/$vpa")["user"]["balancePaise"].asLong()
+    }
+
+    @Test
+    fun anotherPhoneCannotTakeMyPaymentIdOverHttp() {
+        val roopesh = HttpPhone("id-roopesh@demo", 100_000)
+        val eve = HttpPhone("id-eve@demo", 100_000)
+        val bob = HttpPhone("id-bob@demo", 0)
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+
+        assertEquals("SETTLED", eve.payAndUpload(id, bob.vpa, 100, now)["outcome"].asText())
+        // Only Eve's row exists: Roopesh's payment must not look settled.
+        assertEquals("not_settled_yet", getJson("/api/transactions/$id?senderDeviceId=${roopesh.deviceId}")["error"].asText())
+
+        assertEquals("SETTLED", roopesh.payAndUpload(id, bob.vpa, 20_000, now)["outcome"].asText())
+        assertEquals("DUPLICATE", roopesh.payAndUpload(id, bob.vpa, 20_000, now)["outcome"].asText())
+        assertEquals(20_100, bob.bankBalance())
+
+        assertEquals(20_000, getJson("/api/transactions/$id?senderDeviceId=${roopesh.deviceId}")["amountPaise"].asLong())
+        assertEquals(100, getJson("/api/transactions/$id?senderDeviceId=${eve.deviceId}")["amountPaise"].asLong())
+        val noDevice = mvc.perform(get("/api/transactions/$id")).andReturn().response
+        assertEquals(400, noDevice.status)
+        assertEquals("sender_device_required", json.readTree(noDevice.contentAsString)["error"].asText())
+    }
+
+    @Test
+    fun samePhoneCannotReuseItsPaymentIdOverHttp() {
+        val payer = HttpPhone("reuse-payer@demo", 200_000)
+        val shop = HttpPhone("reuse-shop@demo", 0)
+        val friend = HttpPhone("reuse-friend@demo", 0)
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+
+        assertEquals("SETTLED", payer.payAndUpload(id, friend.vpa, 100, now)["outcome"].asText())
+        val r = payer.payAndUpload(id, shop.vpa, 200_000, now)
+        assertEquals("INVALID", r["outcome"].asText())
+        assertEquals("payment_id_reused", r["reason"].asText())
+        assertEquals(true, r["settlement"].isNull)
+        assertEquals("DUPLICATE", payer.payAndUpload(id, friend.vpa, 100, now)["outcome"].asText())
+        assertEquals(0, shop.bankBalance())
+        assertEquals(100, friend.bankBalance())
     }
 
     @Test

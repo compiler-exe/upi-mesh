@@ -28,6 +28,7 @@ data class HistoryItem(
     val createdAt: Long,
     val status: String,             // PENDING, SETTLED, REJECTED
     val note: String? = null,
+    val senderDeviceId: String? = null, // the paying phone; null only in history saved by older app versions
 )
 
 data class WalletState(
@@ -93,6 +94,7 @@ class AppStore(context: Context) {
             HistoryItem(
                 o.getString("paymentId"), o.getString("direction"), o.getString("counterpartyVpa"), o.getLong("amountPaise"),
                 o.getLong("createdAt"), o.getString("status"), if (o.has("note")) o.getString("note") else null,
+                if (o.has("senderDeviceId")) o.getString("senderDeviceId") else null,
             )
         }
     }
@@ -103,6 +105,7 @@ class AppStore(context: Context) {
             val o = JSONObject().put("paymentId", h.paymentId).put("direction", h.direction).put("counterpartyVpa", h.counterpartyVpa)
                 .put("amountPaise", h.amountPaise).put("createdAt", h.createdAt).put("status", h.status)
             if (h.note != null) o.put("note", h.note)
+            if (h.senderDeviceId != null) o.put("senderDeviceId", h.senderDeviceId)
             arr.put(o)
         }
         prefs.edit().putString("history", arr.toString()).apply()

@@ -44,7 +44,8 @@ object Money {
 /**
  * What the sender's phone signs: "device D of user S pays R this many paise".
  *
- *  - paymentId: random, unique per payment. The server never settles the same id twice.
+ *  - paymentId: random, unique per payment. The server never settles the same id twice
+ *               from one device.
  *  - counter:   1, 2, 3 ... per device. The server never accepts the same counter twice
  *               from one device, so a copied or re-made payment cannot be replayed.
  *  - createdAt: when it was signed. Very old payments are refused.

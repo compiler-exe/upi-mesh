@@ -19,6 +19,23 @@ sealed class SettleOutcome {
 
     /** A *different* payment already used this device's counter number: a replay or forgery attempt. */
     data class CounterReused(val existing: SettlementRecord) : SettleOutcome()
+
+    /** This device already used this payment ID for a *different* payment. */
+    data class PaymentIdReused(val existing: SettlementRecord) : SettleOutcome()
+
+    companion object {
+        /**
+         * [existing] has the same device and payment ID as [attempt]. It is only a harmless copy
+         * if everything else the sender signed matches too.
+         */
+        fun forExisting(existing: SettlementRecord, attempt: SettlementRecord): SettleOutcome {
+            val samePayment = existing.receiverVpa == attempt.receiverVpa &&
+                existing.amountPaise == attempt.amountPaise &&
+                existing.counter == attempt.counter &&
+                existing.signedAtMillis == attempt.signedAtMillis
+            return if (samePayment) Duplicate(existing) else PaymentIdReused(existing)
+        }
+    }
 }
 
 /**
@@ -29,8 +46,10 @@ sealed class SettleOutcome {
  * The rules each implementation must guarantee:
  *  - [settle] is atomic: either the debit, the credit and the ledger row all happen, or none do.
  *    If it throws, nothing was recorded, so the same packet can simply be retried later.
- *  - Two settle calls for the same paymentId (or same device + counter) never both succeed,
- *    even when they run at the same instant on different threads.
+ *  - A payment is identified by (senderDeviceId, paymentId). The ID alone is chosen by the
+ *    sender's phone, so another phone could copy it.
+ *  - Two settle calls for the same device + paymentId (or same device + counter) never both
+ *    succeed, even when they run at the same instant on different threads.
  *  - Wallet moves never let a balance go below zero.
  */
 interface LedgerStore {
@@ -52,6 +71,6 @@ interface LedgerStore {
     /** [attempt] carries the payment; its status/reason fields are ignored and decided here. */
     fun settle(attempt: SettlementRecord): SettleOutcome
 
-    fun findSettlement(paymentId: String): SettlementRecord?
+    fun findSettlement(senderDeviceId: String, paymentId: String): SettlementRecord?
     fun recentSettlements(limit: Int, vpa: String? = null): List<SettlementRecord>
 }

@@ -175,7 +175,7 @@ class WalletRepository(
             inventory.accept(created.packet, now)
             store.savePackets(inventory)
             val i = created.payment.instruction
-            history.add(0, HistoryItem(i.paymentId, "SENT", i.receiverVpa, i.amountPaise, now, "PENDING", "counter ${i.counter}"))
+            history.add(0, HistoryItem(i.paymentId, "SENT", i.receiverVpa, i.amountPaise, now, "PENDING", "counter ${i.counter}", i.senderDeviceId))
             store.saveHistory(history)
             publish()
             return created
@@ -206,11 +206,11 @@ class WalletRepository(
         if (!v.ok) return v
         val i = h.payment.instruction
         synchronized(lock) {
-            if (history.any { it.paymentId == i.paymentId }) return v
+            if (history.any { isSamePayment(it, i.paymentId, i.senderDeviceId, "RECEIVED", i.senderVpa, i.amountPaise) }) return v
             val own = MeshPackets.seal(h.payment, serverEncryptionKey(p), Protocol.DEFAULT_TTL, now)
             inventory.accept(own, now)
             store.savePackets(inventory)
-            history.add(0, HistoryItem(i.paymentId, "RECEIVED", i.senderVpa, i.amountPaise, now, "PENDING", "verified offline"))
+            history.add(0, HistoryItem(i.paymentId, "RECEIVED", i.senderVpa, i.amountPaise, now, "PENDING", "verified offline", i.senderDeviceId))
             store.saveHistory(history)
         }
         publish("${Money.format(i.amountPaise)} received from ${i.senderVpa}: settles when any phone gets internet")
@@ -257,7 +257,7 @@ class WalletRepository(
                     // SETTLED, REJECTED, DUPLICATE and INVALID are all final: stop carrying it.
                     inventory.remove(listOf(chunk[idx].packetId))
                     if (r.outcome == "SETTLED") settled++ else other++
-                    if (r.paymentId != null && r.settlementStatus != null) updateStatus(r.paymentId, r.settlementStatus)
+                    if (r.settlement != null) updateStatus(r.settlement, p.vpa)
                 }
                 store.savePackets(inventory)
             }
@@ -265,16 +265,14 @@ class WalletRepository(
         val remote = api.transactions(p.vpa)
         synchronized(lock) {
             for (r in remote) {
-                if (history.any { it.paymentId == r.paymentId }) {
-                    updateStatus(r.paymentId, r.status)
-                } else {
+                if (!updateStatus(r, p.vpa)) {
                     // A payment this phone never saw over Bluetooth (it reached the bank through other
                     // phones, or was made on another device): add it so the history matches the bank.
                     val sent = r.senderVpa == p.vpa
                     history.add(
                         HistoryItem(
                             r.paymentId, if (sent) "SENT" else "RECEIVED", if (sent) r.receiverVpa else r.senderVpa,
-                            r.amountPaise, r.signedAt, r.status, "via mesh",
+                            r.amountPaise, r.signedAt, r.status, "via mesh", r.senderDeviceId,
                         ),
                     )
                 }
@@ -293,9 +291,27 @@ class WalletRepository(
         msg
     }
 
-    private fun updateStatus(paymentId: String, status: String) {
-        val i = history.indexOfFirst { it.paymentId == paymentId }
-        if (i >= 0 && history[i].status != status) history[i] = history[i].copy(status = status)
+    /**
+     * Is [h] this exact payment? The payment ID alone is not enough: another phone, or a modified
+     * app on the same phone, can put the same ID on a different payment.
+     */
+    private fun isSamePayment(
+        h: HistoryItem, paymentId: String, senderDeviceId: String, direction: String, counterpartyVpa: String, amountPaise: Long,
+    ): Boolean =
+        h.paymentId == paymentId &&
+            (h.senderDeviceId == null || h.senderDeviceId == senderDeviceId) && // null: saved by an older app version
+            h.direction == direction && h.counterpartyVpa == counterpartyVpa && h.amountPaise == amountPaise
+
+    /** Copies the server's status onto the matching history item. Returns false if this phone has no such payment. */
+    private fun updateStatus(r: RemoteSettlement, myVpa: String): Boolean {
+        val sent = r.senderVpa == myVpa
+        if (!sent && r.receiverVpa != myVpa) return false // a stranger's payment this phone only carried
+        val direction = if (sent) "SENT" else "RECEIVED"
+        val counterpartyVpa = if (sent) r.receiverVpa else r.senderVpa
+        val i = history.indexOfFirst { isSamePayment(it, r.paymentId, r.senderDeviceId, direction, counterpartyVpa, r.amountPaise) }
+        if (i < 0) return false
+        history[i] = history[i].copy(status = r.status, senderDeviceId = r.senderDeviceId)
+        return true
     }
 
     fun setOnline(value: Boolean) {

@@ -36,7 +36,7 @@ class RateLimiter(private val perMinute: Int, private val clock: () -> Long) {
  *     device's public key. A payment that anyone could have made up fails here.
  *  4. Check it is not too old or dated in the future, and the amount and receiver make sense.
  *  5. Settle atomically from the sender's offline-wallet escrow. The database refuses a second
- *     settlement for the same payment id or the same device counter, so duplicate copies
+ *     settlement for the same device + payment id or device + counter, so duplicate copies
  *     arriving from many bridges at the same moment settle exactly once.
  *
  * Nothing is recorded before step 5, and step 5 is one transaction: if anything fails part
@@ -140,6 +140,7 @@ class IngestService(
                 IngestResult("DUPLICATE", packet.packetId, p.paymentId, null, SettlementView.of(outcome.existing))
             }
             is SettleOutcome.CounterReused -> invalid(packet.packetId, p.paymentId, "counter_reused", bridgeDeviceId)
+            is SettleOutcome.PaymentIdReused -> invalid(packet.packetId, p.paymentId, "payment_id_reused", bridgeDeviceId)
         }
     }
 

@@ -11,13 +11,14 @@ import java.net.URL
 /** An error the server answered with: {"error": code, "message": text}. */
 class ServerError(val status: Int, val code: String, message: String) : IOException(message)
 
-data class IngestOutcome(val outcome: String, val packetId: String?, val paymentId: String?, val reason: String?, val settlementStatus: String?)
+data class IngestOutcome(val outcome: String, val packetId: String?, val paymentId: String?, val reason: String?, val settlement: RemoteSettlement?)
 
 data class RemoteSettlement(
     val paymentId: String,
     val status: String,
     val reason: String?,
     val senderVpa: String,
+    val senderDeviceId: String,
     val receiverVpa: String,
     val amountPaise: Long,
     val signedAt: Long,
@@ -76,21 +77,20 @@ class ApiClient(private val baseUrl: () -> String) {
             val o = arr.getJSONObject(i)
             IngestOutcome(
                 o.getString("outcome"), o.optStringOrNull("packetId"), o.optStringOrNull("paymentId"), o.optStringOrNull("reason"),
-                o.optJSONObject("settlement")?.optStringOrNull("status"),
+                o.optJSONObject("settlement")?.let { remoteSettlement(it) },
             )
         }
     }
 
     suspend fun transactions(vpa: String): List<RemoteSettlement> {
         val arr = JSONArray(call("GET", "/api/transactions?limit=200&vpa=" + java.net.URLEncoder.encode(vpa, "UTF-8")))
-        return (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            RemoteSettlement(
-                o.getString("paymentId"), o.getString("status"), o.optStringOrNull("reason"),
-                o.getString("senderVpa"), o.getString("receiverVpa"), o.getLong("amountPaise"), o.getLong("signedAt"),
-            )
-        }
+        return (0 until arr.length()).map { i -> remoteSettlement(arr.getJSONObject(i)) }
     }
+
+    private fun remoteSettlement(o: JSONObject) = RemoteSettlement(
+        o.getString("paymentId"), o.getString("status"), o.optStringOrNull("reason"),
+        o.getString("senderVpa"), o.getString("senderDeviceId"), o.getString("receiverVpa"), o.getLong("amountPaise"), o.getLong("signedAt"),
+    )
 
     private fun JSONObject.optStringOrNull(key: String): String? = if (has(key) && !isNull(key)) getString(key) else null
 }
