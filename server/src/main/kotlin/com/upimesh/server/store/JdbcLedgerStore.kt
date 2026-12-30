@@ -20,8 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate
  *  - every operation on a device's wallet first locks that device's row (SELECT ... FOR UPDATE),
  *    so payments from one device are processed one at a time, in a single transaction each;
  *  - inside that lock it checks whether the payment id / device counter was already used;
- *  - UNIQUE constraints on payment_id and (sender_device_id, device_counter) are a second
- *    safety net: even a bug elsewhere cannot write the same payment twice;
+ *  - UNIQUE rules on (sender_device_id, payment_id) and (sender_device_id, device_counter) are a
+ *    second safety net: even a bug elsewhere cannot write the same payment twice;
  *  - CHECK (balance >= 0) constraints mean no balance can ever go negative.
  * Locks are always taken device-first, then user, so two transactions cannot deadlock.
  */
@@ -134,9 +134,9 @@ class JdbcLedgerStore(private val jdbc: JdbcClient, private val tx: TransactionT
         return try {
             inTx { settleLocked(attempt) }
         } catch (e: DuplicateKeyException) {
-            // Only reachable if two different devices raced with the same payment id: the
-            // UNIQUE constraint caught it and the whole transaction was rolled back.
-            findSettlement(attempt.paymentId)?.let { SettleOutcome.Duplicate(it) }
+            // Safety net: the device lock should prevent this. If a UNIQUE rule still caught a
+            // second row, the whole transaction was rolled back; report what is already there.
+            findSettlement(attempt.senderDeviceId, attempt.paymentId)?.let { SettleOutcome.forExisting(it, attempt) }
                 ?: findByCounter(attempt.senderDeviceId, attempt.counter)?.let { SettleOutcome.CounterReused(it) }
                 ?: throw e
         }
@@ -145,7 +145,7 @@ class JdbcLedgerStore(private val jdbc: JdbcClient, private val tx: TransactionT
     private fun settleLocked(attempt: SettlementRecord): SettleOutcome {
         val device = lockDevice(attempt.senderDeviceId)
 
-        findSettlement(attempt.paymentId)?.let { return SettleOutcome.Duplicate(it) }
+        findSettlement(attempt.senderDeviceId, attempt.paymentId)?.let { return SettleOutcome.forExisting(it, attempt) }
         findByCounter(attempt.senderDeviceId, attempt.counter)?.let { return SettleOutcome.CounterReused(it) }
 
         val receiverExists = jdbc.sql("SELECT COUNT(*) FROM users WHERE vpa = ?").param(attempt.receiverVpa)
@@ -187,8 +187,9 @@ class JdbcLedgerStore(private val jdbc: JdbcClient, private val tx: TransactionT
         jdbc.sql("SELECT * FROM settlements WHERE sender_device_id = ? AND device_counter = ?")
             .param(deviceId).param(counter).query(settlementMapper).optional().orElse(null)
 
-    override fun findSettlement(paymentId: String): SettlementRecord? =
-        jdbc.sql("SELECT * FROM settlements WHERE payment_id = ?").param(paymentId).query(settlementMapper).optional().orElse(null)
+    override fun findSettlement(senderDeviceId: String, paymentId: String): SettlementRecord? =
+        jdbc.sql("SELECT * FROM settlements WHERE sender_device_id = ? AND payment_id = ?")
+            .param(senderDeviceId).param(paymentId).query(settlementMapper).optional().orElse(null)
 
     override fun recentSettlements(limit: Int, vpa: String?): List<SettlementRecord> =
         if (vpa == null) {

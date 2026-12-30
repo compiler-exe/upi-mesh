@@ -122,7 +122,7 @@ Errors: `wrong_pin` (401), `wallet_error` (409, e.g. not enough in the offline w
 | `GET /api/users/{vpa}` | | `{"user":{…},"devices":[{"deviceId","vpa","label","walletBalancePaise","walletBalance","publicKeyFingerprint","createdAt"}]}` |
 | `POST /api/users` | `{"vpa":"zara@demo","name":"Zara","pin":"1234","openingBalancePaise":100000}` | user (201). Errors: `user_exists`, `invalid_vpa`, `invalid_pin` |
 | `GET /api/transactions?vpa=&limit=` | | newest first, see below |
-| `GET /api/transactions/{paymentId}` | | one settlement, or 404 `not_settled_yet` |
+| `GET /api/transactions/{paymentId}?senderDeviceId=` | `senderDeviceId` is required | one settlement, 404 `not_settled_yet`, or 400 `sender_device_required` |
 | `POST /api/wallet/load` / `unload` | `{"deviceId","pin","amountPaise"}` | `{"user","device","certificate"}` |
 | `GET /api/server-keys` | | public keys (phones cache these) |
 

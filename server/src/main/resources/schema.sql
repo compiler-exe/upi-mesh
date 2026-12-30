@@ -33,9 +33,13 @@ CREATE TABLE IF NOT EXISTS settlements (
     bridge_device_id  VARCHAR(64)  NOT NULL,
     hop_count         INT          NOT NULL,
     packet_id         VARCHAR(32)  NOT NULL,
-    CONSTRAINT uq_settlement_payment UNIQUE (payment_id),
     CONSTRAINT uq_settlement_counter UNIQUE (sender_device_id, device_counter)
 );
+
+-- A payment is identified by the sending device AND its payment ID. Older databases were unique
+-- on payment_id alone, which let another phone take someone's ID, so that rule is removed here.
+ALTER TABLE settlements DROP CONSTRAINT IF EXISTS uq_settlement_payment;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_settlement_device_payment ON settlements (sender_device_id, payment_id);
 
 CREATE INDEX IF NOT EXISTS idx_settlements_sender   ON settlements (sender_vpa);
 CREATE INDEX IF NOT EXISTS idx_settlements_receiver ON settlements (receiver_vpa);

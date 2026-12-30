@@ -37,7 +37,8 @@
 | A relay reads the amount | ECIES: ECDH P-256 + HKDF-SHA256 + AES-256-GCM. Only the server's private key opens it |
 | A relay changes the amount | AES-GCM fails to decrypt if any bit changes; the inner ECDSA signature fails too |
 | Someone invents a payment from Alice | It must be signed by a key the server has registered for Alice. The server's public key alone is useless for this |
-| Replay a payment later or many times | Unique `paymentId` + per-device `counter`, both enforced by DB constraints; payments older than 7 days refused |
+| Replay a payment later or many times | `paymentId` and `counter` are each unique per sending device, both enforced by the database; payments older than 7 days refused |
+| Another phone copies your payment ID | A payment is identified by sending device + `paymentId`, so the copy counts as a separate payment and yours still settles |
 | Many bridges upload the same payment at once | Device row lock + uniqueness check inside one transaction; UNIQUE constraints as a backstop. Tested with 12 concurrent copies |
 | Server crashes mid-payment | Nothing is written until the single transaction commits; another copy settles later. Tested |
 | Spend money you don't have | Offline payments can only come from escrowed wallet money; the server never debits escrow below zero |

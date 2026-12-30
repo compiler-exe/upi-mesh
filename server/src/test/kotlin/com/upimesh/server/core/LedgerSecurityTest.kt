@@ -80,7 +80,7 @@ class LedgerSecurityTest {
         assertEquals("bad_signature", r.reason)
         assertEquals(100_000, walletOf(alice.deviceId))
         assertEquals(0, balanceOf("mallory@demo"))
-        assertNull(store.findSettlement(fake.paymentId))
+        assertNull(store.findSettlement(alice.deviceId, fake.paymentId))
     }
 
     @Test
@@ -150,6 +150,53 @@ class LedgerSecurityTest {
     }
 
     @Test
+    fun anotherPhoneCannotTakeMyPaymentId() {
+        val roopesh = Phone("roopesh@demo")
+        val eve = Phone("eve@demo")
+        Phone("bob@demo", opening = 0, load = 0)
+        val real = roopesh.pay("bob@demo", 20_000)
+
+        // Eve learned Roopesh's payment ID. She signs her own ₹1 payment with it and uploads first.
+        val stolenId = real.payment.instruction.paymentId
+        val evil = PaymentInstruction(stolenId, "eve@demo", eve.deviceId, "bob@demo", 100, 1, now)
+        val evilPacket = MeshPackets.seal(SignedPayment.sign(evil, eve.signer), keys.encryption.public, 5, now)
+        assertEquals("SETTLED", ingest.ingest(evilPacket, "b").outcome)
+
+        assertEquals("Roopesh's payment must still settle", "SETTLED", ingest.ingest(real.packet, "b").outcome)
+        assertEquals(80_000, walletOf(roopesh.deviceId))
+        assertEquals(99_900, walletOf(eve.deviceId))
+        assertEquals("₹1 from Eve + ₹200 from Roopesh", 20_100, balanceOf("bob@demo"))
+
+        assertEquals("DUPLICATE", ingest.ingest(real.packet, "b2").outcome)
+        assertEquals(20_100, balanceOf("bob@demo"))
+    }
+
+    @Test
+    fun samePhoneCannotReuseItsPaymentIdForAnotherPayment() {
+        val payer = Phone("payer@demo", load = 200_000)
+        Phone("shop@demo", opening = 0, load = 0)
+        Phone("friend@demo", opening = 0, load = 0)
+
+        // A modified app signs two different payments with the same ID and counter.
+        val toShop = PaymentInstruction(UUID.randomUUID().toString(), "payer@demo", payer.deviceId, "shop@demo", 200_000, 1, now)
+        val toFriend = toShop.copy(receiverVpa = "friend@demo", amountPaise = 100)
+        fun seal(p: PaymentInstruction) = MeshPackets.seal(SignedPayment.sign(p, payer.signer), keys.encryption.public, 5, now)
+
+        assertEquals("SETTLED", ingest.ingest(seal(toFriend), "b").outcome)
+
+        // The shop must not be told its ₹2,000 is a copy of something that already settled.
+        val r = ingest.ingest(seal(toShop), "b")
+        assertEquals("INVALID", r.outcome)
+        assertEquals("payment_id_reused", r.reason)
+        assertNull("no settlement in the reply", r.settlement)
+        assertEquals(0, balanceOf("shop@demo"))
+
+        assertEquals("a real copy is still a duplicate", "DUPLICATE", ingest.ingest(seal(toFriend), "b").outcome)
+        assertEquals(100, balanceOf("friend@demo"))
+        assertEquals(199_900, walletOf(payer.deviceId))
+    }
+
+    @Test
     fun spendingMoreThanTheEscrowIsRejected() {
         val alice = Phone("alice@demo", load = 10_000)
         Phone("bob@demo", opening = 0, load = 0)
@@ -178,7 +225,7 @@ class LedgerSecurityTest {
         val created = alice.pay("bob@demo", 5_000)
         store.failNextSettle = true
         try { ingest.ingest(created.packet, "b"); fail("expected outage") } catch (e: IllegalStateException) { }
-        assertNull("nothing recorded", store.findSettlement(created.payment.instruction.paymentId))
+        assertNull("nothing recorded", store.findSettlement(alice.deviceId, created.payment.instruction.paymentId))
         assertEquals("a later copy still settles", "SETTLED", ingest.ingest(created.packet, "b").outcome)
         assertEquals(5_000, balanceOf("bob@demo"))
     }

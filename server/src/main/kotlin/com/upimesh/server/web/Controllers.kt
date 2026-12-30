@@ -150,10 +150,15 @@ class LedgerController(private val store: LedgerStore) {
         store.recentSettlements(limit.coerceIn(1, 500), vpa?.lowercase()).map { SettlementView.of(it) }
 
     @GetMapping("/{paymentId}")
-    @Operation(summary = "One payment's settlement (404 while it is still travelling through the mesh)")
-    fun one(@PathVariable paymentId: String): SettlementView =
-        store.findSettlement(paymentId)?.let { SettlementView.of(it) }
+    @Operation(summary = "One payment's settlement (404 while it is still travelling through the mesh). senderDeviceId is required.")
+    fun one(@PathVariable paymentId: String, @RequestParam(required = false) senderDeviceId: String?): SettlementView {
+        // Two phones can use the same payment ID, so the ID alone could return someone else's payment.
+        if (senderDeviceId.isNullOrBlank()) {
+            throw ApiException(400, "sender_device_required", "Add ?senderDeviceId=<the paying phone's device ID>")
+        }
+        return store.findSettlement(senderDeviceId, paymentId)?.let { SettlementView.of(it) }
             ?: throw ApiException(404, "not_settled_yet", "Payment $paymentId has not reached the server yet")
+    }
 }
 
 @RestController

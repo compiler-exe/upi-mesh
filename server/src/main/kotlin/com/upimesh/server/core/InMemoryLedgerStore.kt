@@ -51,7 +51,7 @@ class InMemoryLedgerStore : LedgerStore {
     }
 
     override fun settle(attempt: SettlementRecord): SettleOutcome = synchronized(lock) {
-        settlements.firstOrNull { it.paymentId == attempt.paymentId }?.let { return SettleOutcome.Duplicate(it) }
+        findSettlement(attempt.senderDeviceId, attempt.paymentId)?.let { return SettleOutcome.forExisting(it, attempt) }
         settlements.firstOrNull { it.senderDeviceId == attempt.senderDeviceId && it.counter == attempt.counter }
             ?.let { return SettleOutcome.CounterReused(it) }
 
@@ -77,7 +77,9 @@ class InMemoryLedgerStore : LedgerStore {
         SettleOutcome.Settled(rec)
     }
 
-    override fun findSettlement(paymentId: String) = synchronized(lock) { settlements.firstOrNull { it.paymentId == paymentId } }
+    override fun findSettlement(senderDeviceId: String, paymentId: String) = synchronized(lock) {
+        settlements.firstOrNull { it.senderDeviceId == senderDeviceId && it.paymentId == paymentId }
+    }
 
     override fun recentSettlements(limit: Int, vpa: String?) = synchronized(lock) {
         settlements.asReversed().filter { vpa == null || it.senderVpa == vpa || it.receiverVpa == vpa }.take(limit)
