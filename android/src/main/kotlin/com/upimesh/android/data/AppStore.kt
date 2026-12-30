@@ -133,8 +133,13 @@ class AppStore(context: Context) {
         tmp.renameTo(packetFile)
     }
 
+    /**
+     * Erases everything except the server address. The profile goes last: if the app dies in
+     * between, the phone still counts as registered and reset can simply be run again.
+     */
     fun clearAll() {
-        prefs.edit().clear().commit()
         packetFile.delete()
+        val saved = prefs.edit().clear().putString("lastServerUrl", lastServerUrl()).commit()
+        check(saved) { "Couldn't erase this phone's storage. It may be full: free some space and try again." }
     }
 }

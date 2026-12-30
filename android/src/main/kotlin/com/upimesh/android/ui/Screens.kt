@@ -106,7 +106,7 @@ fun AppRoot(vm: AppViewModel, onStartMesh: () -> Unit, onStopMesh: () -> Unit) {
                     Screen.PAY -> PayScreen(vm, state, peers, busy, back)
                     Screen.RECEIVE -> ReceiveScreen(state, mesh, back)
                     Screen.WALLET -> WalletScreen(vm, state, busy, back)
-                    Screen.SETTINGS -> SettingsScreen(vm, state, mesh, onStartMesh, onStopMesh, back)
+                    Screen.SETTINGS -> SettingsScreen(vm, state, mesh, busy, onStartMesh, onStopMesh, back)
                 }
             }
         }
@@ -117,7 +117,7 @@ fun AppRoot(vm: AppViewModel, onStartMesh: () -> Unit, onStopMesh: () -> Unit) {
 
 @Composable
 private fun OnboardingScreen(vm: AppViewModel, busy: Boolean) {
-    var url by rememberSaveable { mutableStateOf("http://192.168.1.10:8080") }
+    var url by rememberSaveable { mutableStateOf(vm.lastServerUrl()) }
     var name by rememberSaveable { mutableStateOf("") }
     var vpa by rememberSaveable { mutableStateOf("") }
     var pin by rememberSaveable { mutableStateOf("") }
@@ -506,9 +506,9 @@ private fun WalletScreen(vm: AppViewModel, state: UiState, busy: Boolean, back: 
 // ----------------------------------------------------------------- settings
 
 @Composable
-private fun SettingsScreen(vm: AppViewModel, state: UiState, mesh: MeshStatus, onStartMesh: () -> Unit, onStopMesh: () -> Unit, back: () -> Unit) {
+private fun SettingsScreen(vm: AppViewModel, state: UiState, mesh: MeshStatus, busy: Boolean, onStartMesh: () -> Unit, onStopMesh: () -> Unit, back: () -> Unit) {
     val p = state.profile ?: return
-    var confirmReset by remember { mutableStateOf(false) }
+    val reset by vm.reset.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader("Settings", null, back)
         Panel(Modifier.padding(16.dp)) {
@@ -552,21 +552,65 @@ private fun SettingsScreen(vm: AppViewModel, state: UiState, mesh: MeshStatus, o
             }
         }
         Spacer(Modifier.height(24.dp))
-        SoftButton("Reset this phone", modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(), color = Bad) { confirmReset = true }
+        SoftButton("Reset this phone", enabled = !busy, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(), color = Bad) { vm.askReset() }
         Spacer(Modifier.height(24.dp))
     }
-    if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
+    ResetDialog(vm, state, reset, busy)
+}
+
+@Composable
+private fun ResetDialog(vm: AppViewModel, state: UiState, reset: ResetState, busy: Boolean) {
+    var pin by remember { mutableStateOf("") }
+    when (reset) {
+        ResetState.Idle -> return
+        is ResetState.AskPin -> AlertDialog(
+            onDismissRequest = { pin = ""; vm.cancelReset() },
             title = { Text("Reset this phone?") },
             text = {
-                Text(
-                    "Deletes this phone's key, history and carried packets. Move your offline wallet back to the bank first: " +
-                        "money left in it stays with the old device on the server.",
-                )
+                Column {
+                    Text(
+                        "This uploads the payments this phone is carrying, returns your offline wallet money to your bank, " +
+                            "then erases this phone's key, wallet and history. You need internet.",
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Field("UPI PIN", pin, KeyboardType.NumberPassword, password = true) { pin = it.filter(Char::isDigit).take(6) }
+                    reset.error?.let { Text(it, color = Bad, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
+                }
             },
-            confirmButton = { TextButton(onClick = { confirmReset = false; onStopMesh(); vm.resetApp() }) { Text("Reset", color = Bad) } },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(enabled = !busy && pin.length >= 4, onClick = { vm.resetPhone(pin); pin = "" }) { Text("Reset", color = Bad) }
+            },
+            dismissButton = { TextButton(onClick = { pin = ""; vm.cancelReset() }) { Text("Cancel") } },
+            containerColor = Color.White,
+        )
+        is ResetState.Working -> AlertDialog(
+            onDismissRequest = { }, // can't be closed while working
+            title = { Text("Resetting this phone") },
+            text = {
+                Column {
+                    Text((reset.step?.label ?: "Checking PIN") + "…")
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Brand, trackColor = BrandSoft)
+                }
+            },
+            confirmButton = { },
+            containerColor = Color.White,
+        )
+        is ResetState.Failed -> AlertDialog(
+            onDismissRequest = { vm.cancelReset() },
+            title = { Text("Nothing was erased") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(reset.reason)
+                    Spacer(Modifier.height(12.dp))
+                    Text("If you erase anyway, you lose:", fontWeight = FontWeight.SemiBold)
+                    Info("Offline wallet money", Money.format(state.walletBalancePaise))
+                    Info("Payments not uploaded (yours or carried for others)", state.packetsCarried.toString())
+                    Info("Sent, still pending", Money.format(state.pendingSentPaise))
+                }
+            },
+            confirmButton = { TextButton(enabled = !busy, onClick = { vm.eraseAnyway() }) { Text("Erase anyway", color = Bad) } },
+            dismissButton = { TextButton(onClick = { vm.cancelReset() }) { Text("Keep my data") } },
             containerColor = Color.White,
         )
     }

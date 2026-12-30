@@ -1,6 +1,7 @@
 package com.upimesh.android.data
 
 import android.os.Build
+import android.util.Log
 import com.upimesh.android.crypto.KeystoreSigner
 import com.upimesh.shared.Bytes
 import com.upimesh.shared.CreatedPayment
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import java.io.IOException
 import java.security.PublicKey
 
 /** Everything the screens show, as one immutable snapshot. */
@@ -36,6 +38,7 @@ data class UiState(
     val nextCounter: Long,
     val history: List<HistoryItem>,
     val packetsCarried: Int,
+    val pendingSentPaise: Long,
     val online: Boolean,
     val lastSyncAt: Long,
     val lastSyncMessage: String?,
@@ -99,6 +102,8 @@ class WalletRepository(
         } catch (e: ServerError) {
             if (e.code != "user_exists") throw e  // existing user: the PIN is checked by registerDevice below
         }
+        // A reset that was cut short can leave the old key behind, and ensureKey() would reuse it.
+        if (profile == null) signer.deleteKey()
         signer.ensureKey()
         val reg = api.registerDevice(cleanVpa, pin, Bytes.b64(signer.publicKey.encoded), Build.MODEL ?: "Android")
         val keys = reg.getJSONObject("serverKeys")
@@ -128,13 +133,17 @@ class WalletRepository(
 
     // ------------------------------------------------------------------ wallet
 
-    suspend fun loadWallet(amountPaise: Long, pin: String) {
+    // Load and unload hold syncMutex so a late server reply can't write old wallet data after a reset.
+    suspend fun loadWallet(amountPaise: Long, pin: String): Unit = syncMutex.withLock {
         val p = requireProfile()
         applyServerWallet(api.loadWallet(p.deviceId, pin, amountPaise))
         publish("Loaded ${Money.format(amountPaise)} into your offline wallet")
     }
 
-    suspend fun unloadWallet(amountPaise: Long, pin: String) {
+    suspend fun unloadWallet(amountPaise: Long, pin: String) = syncMutex.withLock { unloadLocked(amountPaise, pin) }
+
+    /** Caller must hold syncMutex. */
+    private suspend fun unloadLocked(amountPaise: Long, pin: String) {
         val p = requireProfile()
         // Only money that is not promised to a pending payment may go back to the bank.
         if (amountPaise > state.value.walletBalancePaise) {
@@ -182,7 +191,8 @@ class WalletRepository(
         }
     }
 
-    private fun checkPin(pin: String, p: Profile) {
+    /** Throws if the PIN is wrong or locked out. Slow (PIN hashing): call from a background dispatcher. */
+    fun checkPin(pin: String, p: Profile = requireProfile()) {
         val now = now()
         if (now < pinLockedUntil) throw OfflineWalletException("Too many wrong PINs. Wait ${(pinLockedUntil - now) / 1000 + 1} s")
         if (!Pins.verify(pin, p.localPinHash)) {
@@ -206,6 +216,7 @@ class WalletRepository(
         if (!v.ok) return v
         val i = h.payment.instruction
         synchronized(lock) {
+            if (profile !== p) return Verification.fail("this phone was reset")
             if (history.any { isSamePayment(it, i.paymentId, i.senderDeviceId, "RECEIVED", i.senderVpa, i.amountPaise) }) return v
             val own = MeshPackets.seal(h.payment, serverEncryptionKey(p), Protocol.DEFAULT_TTL, now)
             inventory.accept(own, now)
@@ -245,7 +256,10 @@ class WalletRepository(
      * including strangers'), update statuses of my payments, fetch a fresh wallet certificate.
      * Throws if the server cannot be reached; the caller treats that as "offline".
      */
-    suspend fun sync(): String = syncMutex.withLock {
+    suspend fun sync(): String = syncMutex.withLock { syncLocked() }
+
+    /** Caller must hold syncMutex. It is not reentrant: calling sync() while holding it would hang forever. */
+    private suspend fun syncLocked(): String {
         val p = requireProfile()
         var settled = 0
         var other = 0
@@ -288,7 +302,7 @@ class WalletRepository(
             persistWallet()
         }
         publish(msg)
-        msg
+        return msg
     }
 
     /**
@@ -320,20 +334,67 @@ class WalletRepository(
         publish()
     }
 
-    /** Forget everything: account, keys, wallet, history, packets. The old device key is destroyed. */
-    fun resetApp() {
-        synchronized(lock) {
-            store.clearAll()
-            signer.deleteKey()
-            profile = null
-            wallet.balancePaise = 0
-            wallet.nextCounter = 1
-            wallet.certificate = null
-            bankBalance = 0
-            history.clear()
-            inventory.clear()
-        }
+    // ------------------------------------------------------------------ reset
+
+    /**
+     * Upload everything, return the free wallet money to the bank, then erase this phone. Throws,
+     * with nothing erased, if any step fails. Call [checkPin] first. Holds syncMutex throughout,
+     * so no sync can write old data back after the erase.
+     */
+    suspend fun reset(pin: String, onStep: (ResetStep) -> Unit) = syncMutex.withLock {
+        runReset(
+            onStep = onStep,
+            sync = { syncLocked() },
+            freePaise = { synchronized(lock) { wallet.balancePaise } },
+            unload = { unloadLocked(it, pin) },
+            eraseIfSafe = {
+                // Check and erase under one lock, so no payment can arrive in between and be lost.
+                synchronized(lock) {
+                    resetBlocker(inventory.size, wallet.balancePaise, pendingSentPaise())?.let { throw ResetBlockedException(it) }
+                    wipe()
+                }
+            },
+        )
         publish()
+    }
+
+    /** Erase without the checks: the user has seen what will be lost and confirmed. */
+    suspend fun eraseAnyway() = syncMutex.withLock {
+        synchronized(lock) { wipe() }
+        publish()
+    }
+
+    /** Caller must hold syncMutex and lock. */
+    private fun wipe() {
+        try {
+            store.clearAll()
+        } catch (e: IllegalStateException) {
+            // Memory is still intact: put everything back, so "nothing was erased" stays true.
+            try {
+                profile?.let { store.saveProfile(it) }
+                store.saveHistory(history)
+                persistWallet()
+                store.savePackets(inventory)
+            } catch (again: IOException) {
+                e.addSuppressed(again)
+            }
+            throw e
+        }
+        profile = null
+        wallet.balancePaise = 0
+        wallet.nextCounter = 1
+        wallet.certificate = null
+        bankBalance = 0
+        lastSyncAt = 0
+        lastSyncMessage = null
+        online = false
+        history.clear()
+        inventory.clear()
+        try {
+            signer.deleteKey()
+        } catch (e: Exception) {
+            Log.w("WalletRepository", "old key not deleted; register() will delete it", e)
+        }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -351,7 +412,7 @@ class WalletRepository(
         val cert = wallet.certificate?.certificate
         UiState(
             profile, wallet.balancePaise, bankBalance, cert?.limitPaise, cert?.expiresAtMillis, wallet.nextCounter,
-            history.toList(), inventory.size, online, lastSyncAt, lastSyncMessage,
+            history.toList(), inventory.size, pendingSentPaise(), online, lastSyncAt, lastSyncMessage,
         )
     }
 
